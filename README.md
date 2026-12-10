@@ -33,6 +33,29 @@
 1. Mypy detected a dictionary return type mismatch where the inferred type was broader than the expected return type.
 2. Mypy detected variables being reassigned to different data types, such as a set to a list and a list to a dictionary.
 
+
 ## Thursday – Packages, Package Management and Git Workflow
 
-- In progress.
+### Topics Covered
+
+- **Python Packages:** Learned the difference between standard library modules and third-party packages.
+- **Package Management:** Explored `pip`, virtual environments (`venv`), and dependency isolation.
+- **uv:** Practiced package management using `uv`, including `uv add`, `uv run`, and `uv sync`.
+- **Project Configuration:** Understood `pyproject.toml`, dependency management, version constraints, and `uv.lock`.
+- **Third-party Libraries:** Installed and used the `requests` library to make HTTP requests to the GitHub API.
+- **Project Structure:** Reviewed Python project organization and how imports work.
+- **Git Branching:** Learned to create, switch, and manage branches.
+- **GitHub Workflow:** Practiced pushing local branches to GitHub.
+- **Merging:** Learned to merge branches and synchronize changes.
+- **Merge Conflicts:** Created and manually resolved an intentional merge conflict.
+- **Pull Requests:** Learned how Pull Requests support code reviews and collaborative development.
+- **.gitignore:** Learned to exclude unnecessary files such as virtual environments, Python cache files, and environment variables from version control.
+
+### Practical Work
+
+- Created and pushed a `thursday-practice` branch.
+- Practiced committing and pushing changes to GitHub.
+- Successfully merged a feature branch into `master`.
+- Created and resolved a Git merge conflict.
+- Explored local and remote branch management.
+- Created a `.gitignore` file for the project.
