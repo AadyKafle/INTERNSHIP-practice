@@ -1,3 +1,3 @@
-message = "Original message"
+message = "Message from conflict branch"
 
 print(message)
