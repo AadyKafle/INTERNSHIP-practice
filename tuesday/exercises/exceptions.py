@@ -45,8 +45,11 @@ try:
 except ValueError:
     print("Invalid input.")
 
+except ZeroDivisionError:
+    print("Cannot divide by zero.")
+
 else:
-    print(f'500 / {number} =', 500 / number)
+    print(f' {number}/100 =', number/100)
 
 finally:
     print("Program execution completed.")

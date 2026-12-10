@@ -1,6 +1,6 @@
-def vowelcounter(strring):
-    vowel_count = 0
-    vowels = 'aeiouAEIOU'
+def vowelcounter(strring : str) -> int:
+    vowel_count : int = 0
+    vowels : str = 'aeiouAEIOU'
     for char in strring:
         if char in vowels:
             vowel_count += 1

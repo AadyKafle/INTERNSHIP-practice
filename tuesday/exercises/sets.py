@@ -2,7 +2,7 @@ numbers = {1, 2, 3}
 
 numbers.add(4)
 #numbers.remove(10)
-numbers.discard(10)
+# numbers.discard(10)
 
 print(numbers)
 
@@ -34,12 +34,12 @@ set2 = {4, 5, 6, 7, 8}
 
 print(set1.union(set2))  # This will return a new set with all unique elements from both sets
 print(set1.intersection(set2))  # This will return a new set with elements common to both sets
-print(set1|set2)  # This will return a new set with all unique elements from both sets (same as union)
+print(set1|set2) # This will return a new set with all unique elements from both sets (same as union)
 print(set1&set2)
 
 
-numbers = [1, 2, 2, 3, 3, 4, 5]
+new_numbers = [1, 2, 2, 3, 3, 4, 5]
 
-unique_numbers = set(numbers)
+unique_numbers = set(new_numbers)
 
 print(unique_numbers)
