@@ -7,7 +7,7 @@
 
 
 from dataclasses import dataclass
-from typing import TypedDict,  NotRequired
+from typing import NotRequired, TypedDict
 
 
 @dataclass

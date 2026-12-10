@@ -11,7 +11,15 @@ dependencies = [
 [dependency-groups]
 dev = [
     "mypy>=2.4.1",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv]
 package = false
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
