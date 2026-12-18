@@ -1,0 +1,112 @@
+
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, status
+
+from ATS.app.models import JobCreate, JobResponse, JobStatus, JobUpdate
+from ATS.app.services.job_service import (
+    create_job,
+    delete_job,
+    get_all_jobs,
+    get_job_by_id,
+    update_job,
+)
+
+router = APIRouter()
+
+
+@router.post(
+    "/",
+    response_model=JobResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a job",
+    description="Create a new job opening. New jobs are open by default.",
+    responses={
+        422: {"description": "Invalid job data"},
+    },
+)
+def create_job_endpoint(job_data: JobCreate) -> JobResponse:
+    return create_job(job_data)
+
+
+@router.get(
+    "/",
+    response_model=list[JobResponse],
+    summary="List all jobs",
+    description="Retrieve all jobs. Optionally filter jobs by open or closed status.",
+)
+def get_all_jobs_endpoint(
+    status_filter: JobStatus | None = None,
+) -> list[JobResponse]:
+    return get_all_jobs(status_filter)
+
+
+@router.get(
+    "/{job_id}",
+    response_model=JobResponse,
+    summary="Get a job",
+    description="Retrieve a single job using its UUID.",
+    responses={
+        404: {"description": "Job not found"},
+        422: {"description": "Invalid job UUID"},
+    },
+)
+def get_job_by_id_endpoint(job_id: UUID) -> JobResponse:
+    job = get_job_by_id(job_id)
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    return job
+
+
+@router.patch(
+    "/{job_id}",
+    response_model=JobResponse,
+    summary="Update a job",
+    description="Update one or more fields of an existing job.",
+    responses={
+        404: {"description": "Job not found"},
+        422: {"description": "Invalid update data"},
+    },
+)
+def update_job_endpoint(job_id: UUID, job_data: JobUpdate) -> JobResponse:
+    job = update_job(job_id, job_data)
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    return job
+
+
+@router.delete(
+    "/{job_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a job",
+    description="Delete a job. Jobs with existing applications cannot be deleted.",
+    responses={
+        204: {"description": "Job successfully deleted"},
+        404: {"description": "Job not found"},
+        409: {"description": "Job has existing applications"},
+    },
+)
+def delete_job_endpoint(job_id: UUID) -> None:
+    try:
+        deleted = delete_job(job_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
