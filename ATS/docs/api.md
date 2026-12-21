@@ -133,14 +133,26 @@ The API uses appropriate HTTP status codes to communicate the result of each req
 | 400 | Bad Request | General HTTP request error |
 | 404 | Not Found | Requested job, candidate or application does not exist |
 | 409 | Conflict | Duplicate email, duplicate application, closed job or invalid stage transition |
-| 422 | Unprocessable Content | Missing required fields, invalid types, invalid UUID or invalid field values |
-| 500 | Internal Server Error | Unexpected server-side failure Returns the standard error format with code INTERNAL_SERVER_ERROR.| 
+| 422 | Unprocessable Content | Missing required fields, invalid types, invalid UUID, invalid field values or malformed JSON |
+| 500 | Internal Server Error | Unexpected server-side failure; returns the standard error format with code `INTERNAL_SERVER_ERROR` |
 
 ### Standard error response format
 
-HTTP errors and request validation errors use a consistent JSON structure.
+HTTP errors, request validation errors and unexpected server errors use a consistent JSON structure.
 
-Example of a resource-not-found error:
+Example of a resource-not-found error (404):
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Job not found"
+  }
+}
+```
+
+Example of an unexpected server error (500):
 
 ```json
 {
@@ -156,17 +168,17 @@ Example of a validation error:
 
 ```json
 {
-    "success": false,
-    "error": {
-        "code": "VALIDATION_ERROR",
-        "message": "Request validation failed",
-        "details": [
-            {
-                "field": "body.department",
-                "message": "Field required"
-            }
-        ]
-    }
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Request validation failed",
+    "details": [
+      {
+        "field": "body.department",
+        "message": "Field required"
+      }
+    ]
+  }
 }
 ```
 
@@ -178,6 +190,7 @@ Example of a validation error:
 | NOT_FOUND | 404 | Requested resource does not exist |
 | CONFLICT | 409 | Request conflicts with a business rule |
 | VALIDATION_ERROR | 422 | Request data failed validation |
+| INTERNAL_SERVER_ERROR | 500 | Unexpected server-side failure |
 | HTTP_ERROR | Other handled HTTP status | General HTTP exception |
 
 ---
