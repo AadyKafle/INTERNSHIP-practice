@@ -18,11 +18,11 @@ def clear_storage():
     applications.clear()
 
 
-def create_test_job():
+def create_test_job(title="Python Developer"):
     response = client.post(
         "/jobs/",
         json={
-            "title": "Python Developer",
+            "title": title,
             "department": "Engineering",
             "location": "Lalitpur",
         },
@@ -30,13 +30,13 @@ def create_test_job():
     return response.json()["id"]
 
 
-def create_test_candidate():
+def create_test_candidate(email="alex@example.com"):
     response = client.post(
         "/candidates/",
         json={
             "name": "Alex Smith",
             "phone": "9800000000",
-            "email": "alex@example.com",
+            "email": email,
             "skills": ["Python", "FastAPI"],
         },
     )
@@ -232,3 +232,45 @@ def test_list_applications_for_nonexistent_job():
     response = client.get(f"/jobs/{uuid4()}/applications")
 
     assert response.status_code == 404
+
+
+def test_same_candidate_can_apply_to_different_jobs():
+    job_1 = create_test_job()
+    job_2 = create_test_job(title="Data Analyst")
+    candidate_id = create_test_candidate()
+
+    assert submit_application(job_1, candidate_id).status_code == 201
+    assert submit_application(job_2, candidate_id).status_code == 201
+
+
+def test_different_candidates_can_apply_to_same_job():
+    job_id = create_test_job()
+    candidate_1 = create_test_candidate()
+    candidate_2 = create_test_candidate(email="sam@example.com")
+
+    assert submit_application(job_id, candidate_1).status_code == 201
+    assert submit_application(job_id, candidate_2).status_code == 201
+
+
+def test_listing_applications_only_returns_that_jobs_applications():
+    job_1 = create_test_job()
+    job_2 = create_test_job(title="Data Analyst")
+    candidate_id = create_test_candidate()
+    submit_application(job_1, candidate_id)
+    submit_application(job_2, candidate_id)
+
+    response = client.get(f"/jobs/{job_1}/applications")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["job_id"] == job_1
+
+
+def test_can_delete_job_when_only_a_different_job_has_applications():
+    job_with_application = create_test_job()
+    empty_job = create_test_job(title="Data Analyst")
+    candidate_id = create_test_candidate()
+    submit_application(job_with_application, candidate_id)
+
+    assert client.delete(f"/jobs/{empty_job}").status_code == 204
+    assert client.delete(f"/jobs/{job_with_application}").status_code == 409

@@ -214,3 +214,51 @@ def test_cannot_delete_job_with_existing_application():
 
     get_response = client.get(f"/jobs/{job_id}")
     assert get_response.status_code == 200
+
+
+def create_test_job():
+    response = client.post(
+        "/jobs/",
+        json={
+            "title": "Python Developer",
+            "department": "Engineering",
+            "location": "Lalitpur",
+        },
+    )
+    return response.json()["id"]
+
+
+def test_update_job_with_empty_body_returns_422():
+    job_id = create_test_job()
+
+    response = client.patch(f"/jobs/{job_id}", json={})
+
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert "At least one field" in error["details"][0]["message"]
+
+
+@pytest.mark.parametrize("field", ["title", "department", "location", "status"])
+def test_update_job_with_null_field_returns_422(field):
+    job_id = create_test_job()
+
+    response = client.patch(f"/jobs/{job_id}", json={field: None})
+
+    assert response.status_code == 422
+    message = response.json()["error"]["details"][0]["message"]
+    assert f"{field} cannot be null" in message
+
+
+def test_rejected_update_changes_nothing():
+    job_id = create_test_job()
+
+    response = client.patch(
+        f"/jobs/{job_id}",
+        json={"location": "Kathmandu", "title": None},
+    )
+
+    assert response.status_code == 422
+    job = client.get(f"/jobs/{job_id}").json()
+    assert job["location"] == "Lalitpur"
+    assert job["title"] == "Python Developer"

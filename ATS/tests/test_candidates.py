@@ -75,6 +75,7 @@ def test_get_existing_candidate():
     assert response.status_code == 200
     assert response.json()["name"] == "Alex Smith"
 
+
 def test_duplicate_candidate_email_returns_409():
     candidate_data = {
         "name": "Alex Smith",
@@ -113,3 +114,27 @@ def test_candidate_email_uniqueness_is_case_insensitive():
 
     assert first.status_code == 201
     assert second.status_code == 409
+
+
+def test_candidates_with_different_emails_can_both_register():
+    first = client.post(
+        "/candidates/",
+        json={
+            "name": "Alex",
+            "email": "alex@example.com",
+            "phone": "9800000000",
+            "skills": ["Python"],
+        },
+    )
+    second = client.post(
+        "/candidates/",
+        json={
+            "name": "Sam",
+            "email": "sam@example.com",
+            "phone": "9811111111",
+            "skills": ["Java"],
+        },
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
