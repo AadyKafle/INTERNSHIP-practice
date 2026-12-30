@@ -1,7 +1,10 @@
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
 
+from ATS.app.database import get_db
+from ATS.app.db_models import Application
 from ATS.app.models import (
     ApplicationCreate,
     ApplicationResponse,
@@ -30,20 +33,22 @@ router = APIRouter()
     ),
     responses={
         404: {"description": "Job or candidate not found"},
-        409: {"description": ("Job is closed or candidate has already applied")},
+        409: {"description": "Job is closed or candidate has already applied"},
         422: {"description": "Invalid request data"},
     },
 )
 def create_application_endpoint(
     job_id: UUID,
     data: ApplicationSubmit,
-) -> ApplicationResponse:
+    db: Session = Depends(get_db),
+) -> Application:
     try:
         return create_application(
+            db,
             ApplicationCreate(
                 job_id=job_id,
                 candidate_id=data.candidate_id,
-            )
+            ),
         )
     except LookupError as exc:
         raise HTTPException(
@@ -69,8 +74,9 @@ def create_application_endpoint(
 )
 def get_job_applications_endpoint(
     job_id: UUID,
-) -> list[ApplicationResponse]:
-    result = get_applications_for_job(job_id)
+    db: Session = Depends(get_db),
+) -> list[Application]:
+    result = get_applications_for_job(db, job_id)
 
     if result is None:
         raise HTTPException(
@@ -93,8 +99,9 @@ def get_job_applications_endpoint(
 )
 def get_application_endpoint(
     application_id: UUID,
-) -> ApplicationResponse:
-    application = get_application_by_id(application_id)
+    db: Session = Depends(get_db),
+) -> Application:
+    application = get_application_by_id(db, application_id)
 
     if application is None:
         raise HTTPException(
@@ -125,9 +132,11 @@ def get_application_endpoint(
 def update_application_stage_endpoint(
     application_id: UUID,
     data: ApplicationStageUpdate,
-) -> ApplicationResponse:
+    db: Session = Depends(get_db),
+) -> Application:
     try:
         application = update_application_stage(
+            db,
             application_id,
             data.stage,
         )

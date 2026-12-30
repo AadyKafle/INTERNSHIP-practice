@@ -1,6 +1,44 @@
-# Applicant Tracking System (ATS) API Design
 
-## 1. Jobs API
+# Applicant Tracking System (ATS) API Design and Documentation
+
+## 1. API Design and Conventions
+
+The Applicant Tracking System (ATS) provides a RESTful API for managing jobs, candidates, applications, and candidate-job matching.
+
+### Design principles
+
+- Resources are represented using REST-style endpoints.
+- UUIDs are used as resource identifiers.
+- HTTP methods represent the operation being performed.
+- Pydantic schemas validate incoming request data and define response structures.
+- Business logic is separated from FastAPI route handlers and implemented in service modules.
+- PostgreSQL provides persistent storage through SQLAlchemy ORM.
+- Database transactions maintain data consistency.
+- Errors use a consistent JSON response structure.
+
+### HTTP methods
+
+| Method | Purpose |
+|---|---|
+| GET | Retrieve resources |
+| POST | Create a resource |
+| PATCH | Partially update a resource |
+| DELETE | Delete a resource |
+
+### Common HTTP status codes
+
+| Status Code | Meaning | Usage |
+|---|---|---|
+| 200 | OK | Successful retrieval or update |
+| 201 | Created | Successful resource creation |
+| 204 | No Content | Successful deletion |
+| 404 | Not Found | Requested resource does not exist |
+| 409 | Conflict | Request conflicts with a business rule or database constraint |
+| 422 | Unprocessable Content | Request validation failed |
+
+---
+
+## 2. Jobs API
 
 Jobs represent positions that candidates can apply for.
 
@@ -10,33 +48,38 @@ Jobs represent positions that candidates can apply for.
 |---|---|---|---|
 | id | UUID | Generated | Unique job identifier |
 | title | String | Yes | Job title |
-| department | String | Yes | Department offering the job |
+| description | String | Yes | Job description |
+| department | String | Yes | Department offering the position |
 | location | String | Yes | Job location |
-| status | String / Enum | Generated | `open` or `closed` |
+| status | Enum | Generated | `open` or `closed` |
+| salary_range | String | No | Optional salary range |
+| created_at | Datetime | Generated | Job creation timestamp |
 
 ### Endpoints
 
 | Method | URL | Request Body / Parameters | Success Status | Error Statuses |
 |---|---|---|---|---|
-| GET | /jobs/ | Optional query: `status_filter` | 200 OK | 422 |
-| GET | /jobs/{job_id} | Path: job_id | 200 OK | 404, 422 |
-| POST | /jobs/ | title, department, location | 201 Created | 422 |
-| PATCH | /jobs/{job_id} | Fields to update | 200 OK | 404, 422 |
-| DELETE | /jobs/{job_id} | Path: job_id | 204 No Content | 404, 409, 422 |
+| POST | `/jobs/` | Job details | 201 Created | 422 |
+| GET | `/jobs/` | Optional query: `status_filter` | 200 OK | 422 |
+| GET | `/jobs/{job_id}` | Path: `job_id` | 200 OK | 404, 422 |
+| PATCH | `/jobs/{job_id}` | Fields to update | 200 OK | 404, 422 |
+| DELETE | `/jobs/{job_id}` | Path: `job_id` | 204 No Content | 404, 409, 422 |
 
 ### Business rules
 
-- A job is created with `open` status by default.
+- A newly created job has `open` status by default.
 - Job status can be changed between `open` and `closed`.
 - Only valid job fields can be updated.
 - An empty update or an update containing null values is rejected.
-- A job with existing applications cannot be deleted (409 Conflict).
+- `salary_range` is optional.
+- A job with existing applications cannot be deleted.
+- Attempting to delete a job with applications returns `409 Conflict`.
 
 ---
 
-## 2. Candidates API
+## 3. Candidates API
 
-Candidates represent people who register in the ATS to apply for jobs.
+Candidates represent people registered in the ATS who can apply for jobs.
 
 ### Candidate fields
 
@@ -45,26 +88,33 @@ Candidates represent people who register in the ATS to apply for jobs.
 | id | UUID | Generated | Unique candidate identifier |
 | name | String | Yes | Candidate's full name |
 | email | String | Yes | Candidate's email address |
-| phone | String | Yes | Candidate's phone number |
+| phone | String | No | Candidate's phone number |
+| summary | String | No | Candidate profile or professional summary |
 | skills | List[String] | Yes | Candidate's skills |
+
+Skills are stored through candidate-skill relationships rather than as a single plain-text field.
 
 ### Endpoints
 
-| Method | URL | Request Body | Success Status | Error Statuses |
+| Method | URL | Request Body / Parameters | Success Status | Error Statuses |
 |---|---|---|---|---|
-| POST | /candidates/ | name, email, phone, skills | 201 Created | 409, 422 |
-| GET | /candidates/{candidate_id} | Path: candidate_id | 200 OK | 404, 422 |
+| POST | `/candidates/` | Candidate details | 201 Created | 409, 422 |
+| GET | `/candidates/` | None | 200 OK | — |
+| GET | `/candidates/{candidate_id}` | Path: `candidate_id` | 200 OK | 404, 422 |
 
 ### Business rules
 
-- Email addresses must be unique.
-- Email uniqueness is checked without case sensitivity.
-- A candidate cannot register using an email address already associated with another candidate.
 - Candidate IDs are generated by the server.
+- Email addresses must be unique.
+- Email uniqueness is case-insensitive.
+- A candidate cannot register using an email address already associated with another candidate.
+- Candidate phone number and summary are optional.
+- Candidate listing includes associated skills.
+- Candidate records are returned in alphabetical order by name.
 
 ---
 
-## 3. Applications API
+## 4. Applications API
 
 Applications represent a candidate applying for a particular job. Each application connects one candidate with one job.
 
@@ -73,37 +123,37 @@ Applications represent a candidate applying for a particular job. Each applicati
 | Field | Type | Required | Description |
 |---|---|---|---|
 | id | UUID | Generated | Unique application identifier |
-| job_id | UUID | Generated from URL | ID of the associated job |
-| candidate_id | UUID | Yes | ID of the candidate applying |
-| stage | String / Enum | Generated | Current application stage |
-| date_applied | Timezone-aware Datetime | Generated | Date and time of application in UTC |
+| job_id | UUID | Generated from URL | Associated job identifier |
+| candidate_id | UUID | Yes | Candidate submitting the application |
+| stage | Enum | Generated | Current application stage |
+| date_applied | Timezone-aware Datetime | Generated | Application creation timestamp |
 
 ### Application stages
 
 Applications follow a defined hiring workflow:
 
-1. applied
-2. screening
-3. interview
-4. offer
-5. hired or rejected
+1. `applied`
+2. `screening`
+3. `interview`
+4. `offer`
+5. `hired` or `rejected`
 
 ### Endpoints
 
 | Method | URL | Request Body / Parameters | Success Status | Error Statuses |
 |---|---|---|---|---|
-| POST | /jobs/{job_id}/applications | candidate_id | 201 Created | 404, 409, 422 |
-| GET | /jobs/{job_id}/applications | Path: job_id | 200 OK | 404, 422 |
-| GET | /applications/{application_id} | Path: application_id | 200 OK | 404, 422 |
-| PATCH | /applications/{application_id}/stage | stage | 200 OK | 404, 409, 422 |
+| POST | `/jobs/{job_id}/applications` | `candidate_id` | 201 Created | 404, 409, 422 |
+| GET | `/jobs/{job_id}/applications` | Path: `job_id` | 200 OK | 404, 422 |
+| GET | `/applications/{application_id}` | Path: `application_id` | 200 OK | 404, 422 |
+| PATCH | `/applications/{application_id}/stage` | `stage` | 200 OK | 404, 409, 422 |
 
 ### Business rules
 
-- A candidate cannot apply to a job that is closed.
-- A candidate cannot apply to the same job more than once.
 - The referenced job and candidate must exist.
+- A candidate cannot apply to a closed job.
+- A candidate cannot apply to the same job more than once.
 - Every application starts at the `applied` stage.
-- Application timestamps are generated by the server using UTC.
+- Application timestamps are generated by the server.
 - Applications cannot skip stages or move backwards.
 - An application cannot leave the `hired` or `rejected` stage.
 - Rejection is allowed from any active stage.
@@ -121,30 +171,56 @@ Applications follow a defined hiring workflow:
 
 ---
 
-## 4. HTTP Status Codes and Error Handling
+## 5. Semantic Candidate Matching API
 
-The API uses appropriate HTTP status codes to communicate the result of each request.
+The ATS provides semantic matching to identify candidates whose profiles are relevant to a job description.
 
-| Status Code | Meaning | Example |
-|---|---|---|
-| 200 | OK | Successfully retrieved or updated a resource |
-| 201 | Created | Successfully created a job, candidate or application |
-| 204 | No Content | Successfully deleted a job |
-| 400 | Bad Request | General HTTP request error |
-| 404 | Not Found | Requested job, candidate or application does not exist |
-| 409 | Conflict | Duplicate email, duplicate application, closed job or invalid stage transition |
-| 422 | Unprocessable Content | Missing required fields, invalid types, invalid UUID, invalid field values or malformed JSON |
-| 500 | Internal Server Error | Unexpected server-side failure; returns the standard error format with code `INTERNAL_SERVER_ERROR` |
+### Endpoint
 
-### Standard error response format
+| Method | URL | Parameters | Success Status | Error Statuses |
+|---|---|---|---|---|
+| GET | `/jobs/{job_id}/matches` | Optional query: `limit` | 200 OK | 404, 422 |
 
-HTTP errors, request validation errors and unexpected server errors use a consistent JSON structure.
+Example:
 
-Example of a resource-not-found error (404):
+```http
+GET /jobs/{job_id}/matches?limit=5
+```
+
+### How matching works
+
+1. Job descriptions and candidate profile information are converted into vector embeddings.
+2. The application uses the local `sentence-transformers/all-MiniLM-L6-v2` model.
+3. Each embedding contains 384 dimensions.
+4. Embeddings are stored in PostgreSQL using the pgvector extension.
+5. Cosine distance is used to compare job and candidate embeddings.
+6. Candidates are returned in descending order of similarity.
+
+### Similarity score
+
+The API returns a similarity score for each candidate.
+
+- Higher scores indicate greater semantic similarity.
+- Scores are based on cosine similarity.
+- Scores are not probabilities or guaranteed measures of candidate suitability.
+- The `limit` parameter controls the maximum number of matching candidates returned.
+
+### Business rules
+
+- The requested job must exist.
+- Matching results are ordered from highest to lowest similarity.
+- Embeddings are generated when relevant job or candidate information is created or updated, rather than during every matching request.
+
+---
+
+## 6. Error Handling
+
+The API uses a consistent JSON structure for handled HTTP errors and request validation errors.
+
+### Standard error response
 
 ```json
 {
-  "success": false,
   "error": {
     "code": "NOT_FOUND",
     "message": "Job not found"
@@ -152,32 +228,13 @@ Example of a resource-not-found error (404):
 }
 ```
 
-Example of an unexpected server error (500):
+### Validation error response
 
 ```json
 {
-  "success": false,
-  "error": {
-    "code": "INTERNAL_SERVER_ERROR",
-    "message": "An unexpected server error occurred"
-  }
-}
-```
-
-Example of a validation error:
-
-```json
-{
-  "success": false,
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "Request validation failed",
-    "details": [
-      {
-        "field": "body.department",
-        "message": "Field required"
-      }
-    ]
+    "message": "Request validation failed"
   }
 }
 ```
@@ -186,47 +243,142 @@ Example of a validation error:
 
 | Error Code | HTTP Status | Description |
 |---|---|---|
-| BAD_REQUEST | 400 | General bad request |
 | NOT_FOUND | 404 | Requested resource does not exist |
-| CONFLICT | 409 | Request conflicts with a business rule |
+| CONFLICT | 409 | Request conflicts with a business rule or database constraint |
 | VALIDATION_ERROR | 422 | Request data failed validation |
-| INTERNAL_SERVER_ERROR | 500 | Unexpected server-side failure |
-| HTTP_ERROR | Other handled HTTP status | General HTTP exception |
+| HTTP_ERROR | Other handled HTTP status | General handled HTTP exception |
+
+Unexpected server errors are handled by the application's server error handling rather than being treated as normal client errors.
 
 ---
 
-## 5. Technical and Security Considerations
+## 7. Database and Data Integrity
 
-- Use UUID4 identifiers for jobs, candidates and applications instead of predictable sequential IDs.
-- Generate resource IDs on the server, not from client input.
-- Validate incoming request data using Pydantic models.
-- Use separate request and response models.
-- Prevent unauthorized access to candidate and application information when authentication is introduced.
-- Validate resource ownership and permissions; UUIDs alone do not provide access control.
-- Keep business logic separate from FastAPI route handlers.
-- Store data in Python dictionaries or lists initially. Database persistence will be introduced in Week 3.
-- Design the API so authentication and authorization can be introduced in Week 4 without major restructuring.
+The application uses PostgreSQL for persistent storage and SQLAlchemy 2.x as its ORM.
+
+### Database design
+
+- Jobs, candidates, applications, and skills are represented using relational database tables.
+- UUIDs are used as primary keys.
+- Applications reference jobs and candidates through foreign keys.
+- Candidate skills and job skills use relationship tables.
+- SQLAlchemy relationships define associations between related entities.
+
+### Constraints and integrity rules
+
+- Candidate email addresses have a case-insensitive unique constraint.
+- A unique constraint on `(job_id, candidate_id)` prevents duplicate applications.
+- Foreign keys maintain relationships between jobs, candidates, and applications.
+- Check constraints validate required fields and allowed values.
+- Jobs with existing applications cannot be deleted because of the configured foreign-key restriction.
+
+### Transactions
+
+Database operations use SQLAlchemy sessions and transactions.
+
+- Each API request receives a database session through a FastAPI dependency.
+- Sessions are closed after request processing.
+- Related database operations are handled transactionally to maintain consistency.
+- Database integrity errors are translated into appropriate API responses where handled.
+
+### Migrations
+
+Alembic manages database schema changes.
+
+To apply migrations:
+
+```bash
+uv run alembic upgrade head
+```
+
+To inspect the current migration revision:
+
+```bash
+uv run alembic current
+```
+
+To view migration history:
+
+```bash
+uv run alembic history
+```
+
+The migration scripts are maintained in `ATS/migrations/versions/`.
 
 ---
 
-## 6. Project Completion Criteria
+## 8. Testing
 
-The mini-project is complete when:
+The project uses pytest and FastAPI's TestClient for automated testing.
 
-- Clients can list, fetch, create, update, delete and filter jobs by status.
-- Clients can create candidates.
-- Clients can submit applications for existing jobs.
-- Clients can list applications belonging to a job.
-- Clients can retrieve individual applications.
+### Test database
+
+- Tests use a separate PostgreSQL database named `ats_test`.
+- The test database schema is managed through Alembic migrations.
+- Tests run inside database transactions.
+- Transactions are rolled back after tests to isolate test data.
+- The test configuration verifies that the database name is `ats_test` before running tests.
+
+### Testing coverage
+
+The test suite covers:
+
+- Job creation, retrieval, updates, deletion, and filtering.
+- Candidate registration, retrieval, and listing.
+- Duplicate candidate email handling.
+- Application submission and duplicate application prevention.
+- Application retrieval and stage transitions.
+- Invalid requests and consistent error responses.
+- Semantic candidate matching.
+- Service-layer business logic.
+- Database integrity and query performance.
+
+Embedding generation is mocked in tests where appropriate to avoid loading the real embedding model unnecessarily.
+
+### Run tests
+
+```bash
+uv run pytest
+```
+
+---
+
+## 9. Technical Considerations
+
+- UUID identifiers are used instead of predictable sequential IDs.
+- Incoming request data is validated using Pydantic models.
+- Separate request and response schemas are used.
+- Business logic is separated from FastAPI route handlers.
+- PostgreSQL provides persistent storage.
+- SQLAlchemy manages database access and relationships.
+- Alembic manages database schema migrations.
+- pgvector supports vector storage and similarity queries.
+- Embedding generation uses a local sentence-transformer model.
+- Database constraints provide additional protection against invalid or duplicate data.
+
+UUIDs do not replace authentication or authorization. Access control would need to be implemented separately before exposing sensitive candidate information in a production environment.
+
+---
+
+## 10. Project Completion Criteria
+
+The project is considered complete when:
+
+- Clients can create, list, retrieve, update, delete, and filter jobs.
+- Clients can register and retrieve candidates.
+- Clients can list candidates with their associated skills.
+- Clients can submit applications for existing open jobs.
+- Clients can list and retrieve applications.
 - Clients can move applications through the defined hiring stages.
-- All specified business rules are enforced with clear errors.
-- Invalid input does not produce unintended 500 responses.
-- Every handled API error follows the documented JSON structure.
-- Every endpoint has at least one success test and one failure test.
-- All tests pass using `pytest`.
-- Every function has type hints and `mypy` passes.
-- `ruff check` and `ruff format --check` report no issues.
-- Business logic is implemented in functions that do not import FastAPI.
+- All specified business rules are enforced.
+- Invalid input produces appropriate error responses.
+- Handled API errors follow the documented JSON structure.
+- Data persists in PostgreSQL.
+- Database schema changes are managed through Alembic.
+- Semantic candidate matching returns ranked results.
+- Tests use an isolated test database.
+- N+1 query problems are investigated and addressed where necessary.
+- All tests pass using pytest.
+- Ruff and mypy report no issues.
+- The README explains setup, migrations, execution, testing, and project functionality.
 - `docs/api.md` accurately documents the implemented API.
-- A README explains the project, setup, execution and testing instructions.
-- The completed project is submitted through a pull request in the existing internship repository.

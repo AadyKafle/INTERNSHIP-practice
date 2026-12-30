@@ -1,23 +1,14 @@
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from ATS.app.db_models import Candidate
 from ATS.app.main import app
-from ATS.app.storage import applications, candidates, jobs
+from ATS.app.models import CandidateCreate
+from ATS.app.services.candidate_service import create_candidate
 
 client = TestClient(app)
-
-
-@pytest.fixture(autouse=True)
-def clear_storage():
-    jobs.clear()
-    candidates.clear()
-    applications.clear()
-    yield
-    jobs.clear()
-    candidates.clear()
-    applications.clear()
 
 
 def test_create_candidate():
@@ -74,6 +65,52 @@ def test_get_existing_candidate():
 
     assert response.status_code == 200
     assert response.json()["name"] == "Alex Smith"
+
+
+def test_get_candidates_returns_empty_list():
+    response = client.get("/candidates/")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_get_candidates_returns_all_candidates_sorted_by_name():
+    client.post(
+        "/candidates/",
+        json={
+            "name": "Zoe",
+            "email": "zoe@example.com",
+            "phone": "9800000001",
+            "skills": ["JavaScript"],
+        },
+    )
+
+    client.post(
+        "/candidates/",
+        json={
+            "name": "Alex",
+            "email": "alex@example.com",
+            "phone": "9800000002",
+            "skills": ["Python", "FastAPI"],
+        },
+    )
+
+    response = client.get("/candidates/")
+
+    assert response.status_code == 200
+
+    candidates = response.json()
+
+    assert len(candidates) == 2
+    assert [candidate["name"] for candidate in candidates] == ["Alex", "Zoe"]
+
+    alex = candidates[0]
+    assert alex["email"] == "alex@example.com"
+    assert alex["skills"] == ["Python", "FastAPI"]
+
+    zoe = candidates[1]
+    assert zoe["email"] == "zoe@example.com"
+    assert zoe["skills"] == ["JavaScript"]
 
 
 def test_duplicate_candidate_email_returns_409():
@@ -138,3 +175,21 @@ def test_candidates_with_different_emails_can_both_register():
 
     assert first.status_code == 201
     assert second.status_code == 201
+
+
+def test_create_candidate_persists_embedding(db_session: Session) -> None:
+    data = CandidateCreate(
+        name="Alex Smith",
+        email="alex@example.com",
+        phone="9800000000",
+        summary="Backend developer experienced in building APIs",
+        skills=["Python", "FastAPI", "SQL"],
+    )
+
+    created_candidate = create_candidate(db_session, data)
+
+    saved_candidate = db_session.get(Candidate, created_candidate.id)
+
+    assert saved_candidate is not None
+    assert saved_candidate.embedding is not None
+    assert len(saved_candidate.embedding) == 384

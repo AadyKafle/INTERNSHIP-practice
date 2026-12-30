@@ -18,7 +18,9 @@ class JobStatus(str, Enum):
 class JobCreate(BaseModel):
     title: str
     department: str
+    description: str
     location: str
+    salary_range: str | None = None
 
     model_config = {
         "json_schema_extra": {
@@ -36,16 +38,22 @@ class JobCreate(BaseModel):
 class JobResponse(BaseModel):
     id: UUID
     title: str
+    description: str
     department: str
     location: str
     status: JobStatus
+    salary_range: str | None
+
+    model_config = {"from_attributes": True}
 
 
 class JobUpdate(BaseModel):
     title: str | None = None
     department: str | None = None
     location: str | None = None
+    description: str | None = None
     status: JobStatus | None = None
+    salary_range: str | None = None
 
     model_config = {
         "json_schema_extra": {
@@ -83,6 +91,7 @@ class CandidateCreate(BaseModel):
     name: str
     email: str
     phone: str
+    summary: str | None = None
     skills: list[str]
 
     model_config = {
@@ -104,7 +113,12 @@ class CandidateResponse(BaseModel):
     name: str
     email: str
     phone: str
+    summary: str | None
     skills: list[str]
+
+
+class CandidateMatchResponse(CandidateResponse):
+    similarity_score: float
 
 
 class ApplicationResponse(BaseModel):
@@ -113,6 +127,8 @@ class ApplicationResponse(BaseModel):
     candidate_id: UUID
     stage: ApplicationStage
     date_applied: datetime
+
+    model_config = {"from_attributes": True}
 
 
 class ApplicationCreate(BaseModel):
