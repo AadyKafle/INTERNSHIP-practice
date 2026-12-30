@@ -27,6 +27,7 @@ def test_validation_error_format():
         "/jobs/",
         json={
             "title": "Python Developer",
+            "description": "Build and maintain software applications.",
         },
     )
 

@@ -1,14 +1,23 @@
-
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
 
-from ATS.app.models import JobCreate, JobResponse, JobStatus, JobUpdate
+from ATS.app.database import get_db
+from ATS.app.db_models import Job
+from ATS.app.models import (
+    CandidateMatchResponse,
+    JobCreate,
+    JobResponse,
+    JobStatus,
+    JobUpdate,
+)
 from ATS.app.services.job_service import (
     create_job,
     delete_job,
     get_all_jobs,
     get_job_by_id,
+    get_job_matches,
     update_job,
 )
 
@@ -21,12 +30,13 @@ router = APIRouter()
     status_code=status.HTTP_201_CREATED,
     summary="Create a job",
     description="Create a new job opening. New jobs are open by default.",
-    responses={
-        422: {"description": "Invalid job data"},
-    },
+    responses={422: {"description": "Invalid job data"}},
 )
-def create_job_endpoint(job_data: JobCreate) -> JobResponse:
-    return create_job(job_data)
+def create_job_endpoint(
+    job_data: JobCreate,
+    db: Session = Depends(get_db),
+) -> Job:
+    return create_job(db, job_data)
 
 
 @router.get(
@@ -37,8 +47,9 @@ def create_job_endpoint(job_data: JobCreate) -> JobResponse:
 )
 def get_all_jobs_endpoint(
     status_filter: JobStatus | None = None,
-) -> list[JobResponse]:
-    return get_all_jobs(status_filter)
+    db: Session = Depends(get_db),
+) -> list[Job]:
+    return get_all_jobs(db, status_filter)
 
 
 @router.get(
@@ -51,8 +62,11 @@ def get_all_jobs_endpoint(
         422: {"description": "Invalid job UUID"},
     },
 )
-def get_job_by_id_endpoint(job_id: UUID) -> JobResponse:
-    job = get_job_by_id(job_id)
+def get_job_by_id_endpoint(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+) -> Job:
+    job = get_job_by_id(db, job_id)
 
     if job is None:
         raise HTTPException(
@@ -73,8 +87,12 @@ def get_job_by_id_endpoint(job_id: UUID) -> JobResponse:
         422: {"description": "Invalid update data"},
     },
 )
-def update_job_endpoint(job_id: UUID, job_data: JobUpdate) -> JobResponse:
-    job = update_job(job_id, job_data)
+def update_job_endpoint(
+    job_id: UUID,
+    job_data: JobUpdate,
+    db: Session = Depends(get_db),
+) -> Job:
+    job = update_job(db, job_id, job_data)
 
     if job is None:
         raise HTTPException(
@@ -96,9 +114,12 @@ def update_job_endpoint(job_id: UUID, job_data: JobUpdate) -> JobResponse:
         409: {"description": "Job has existing applications"},
     },
 )
-def delete_job_endpoint(job_id: UUID) -> None:
+def delete_job_endpoint(
+    job_id: UUID,
+    db: Session = Depends(get_db),
+) -> None:
     try:
-        deleted = delete_job(job_id)
+        deleted = delete_job(db, job_id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -110,3 +131,32 @@ def delete_job_endpoint(job_id: UUID) -> None:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job not found",
         )
+
+
+@router.get(
+    "/{job_id}/matches",
+    response_model=list[CandidateMatchResponse],
+    summary="Find matching candidates",
+    description=(
+        "Find candidates whose profiles are semantically similar "
+        "to the specified job description."
+    ),
+    responses={
+        404: {"description": "Job not found"},
+        422: {"description": "Invalid job UUID or limit"},
+    },
+)
+def get_job_matches_endpoint(
+    job_id: UUID,
+    limit: int = Query(default=5, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> list[CandidateMatchResponse]:
+    matches = get_job_matches(db, job_id, limit)
+
+    if matches is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found",
+        )
+
+    return matches

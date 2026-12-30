@@ -1,21 +1,11 @@
-import pytest
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from ATS.app.main import app
-from ATS.app.storage import applications, candidates, jobs
 
 client = TestClient(app)
-
-
-@pytest.fixture(autouse=True)
-def clear_storage():
-    jobs.clear()
-    candidates.clear()
-    applications.clear()
-    yield
-    jobs.clear()
-    candidates.clear()
-    applications.clear()
 
 
 def create_test_job(title="Python Developer"):
@@ -23,10 +13,12 @@ def create_test_job(title="Python Developer"):
         "/jobs/",
         json={
             "title": title,
+            "description": "Build and maintain software applications.",
             "department": "Engineering",
             "location": "Lalitpur",
         },
     )
+    assert response.status_code == 201
     return response.json()["id"]
 
 
@@ -40,6 +32,7 @@ def create_test_candidate(email="alex@example.com"):
             "skills": ["Python", "FastAPI"],
         },
     )
+    assert response.status_code == 201
     return response.json()["id"]
 
 
@@ -190,7 +183,6 @@ def test_cannot_advance_rejected_application():
 
 
 def test_nonexistent_application_returns_404():
-    from uuid import uuid4
 
     response = client.patch(
         f"/applications/{uuid4()}/stage",
@@ -219,7 +211,6 @@ def test_get_existing_application():
 
 
 def test_get_nonexistent_application():
-    from uuid import uuid4
 
     response = client.get(f"/applications/{uuid4()}")
 
@@ -227,7 +218,6 @@ def test_get_nonexistent_application():
 
 
 def test_list_applications_for_nonexistent_job():
-    from uuid import uuid4
 
     response = client.get(f"/jobs/{uuid4()}/applications")
 
@@ -274,3 +264,77 @@ def test_can_delete_job_when_only_a_different_job_has_applications():
 
     assert client.delete(f"/jobs/{empty_job}").status_code == 204
     assert client.delete(f"/jobs/{job_with_application}").status_code == 409
+
+
+def test_cannot_advance_hired_application():
+    job_id = create_test_job()
+    candidate_id = create_test_candidate()
+
+    application = submit_application(job_id, candidate_id).json()
+    application_id = application["id"]
+
+    for stage in ["screening", "interview", "offer", "hired"]:
+        response = client.patch(
+            f"/applications/{application_id}/stage",
+            json={"stage": stage},
+        )
+        assert response.status_code == 200
+
+    response = client.patch(
+        f"/applications/{application_id}/stage",
+        json={"stage": "screening"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_listing_applications_uses_fixed_number_of_queries(
+    db_session,
+):
+    job_id = create_test_job()
+
+    # Create the first application.
+    candidate_id = create_test_candidate(email="candidate1@example.com")
+    assert submit_application(job_id, candidate_id).status_code == 201
+
+    def count_select_queries() -> int:
+        query_count = 0
+        # Force SQLAlchemy to reload previously loaded ORM objects.
+        db_session.expire_all()
+
+        connection = db_session.connection()
+
+        def before_cursor_execute(
+            conn,
+            cursor,
+            statement,
+            parameters,
+            context,
+            executemany,
+        ):
+            nonlocal query_count
+
+            if statement.lstrip().upper().startswith("SELECT"):
+                query_count += 1
+
+        event.listen(connection, "before_cursor_execute", before_cursor_execute)
+
+        try:
+            response = client.get(f"/jobs/{job_id}/applications")
+            assert response.status_code == 200
+        finally:
+            event.remove(connection, "before_cursor_execute", before_cursor_execute)
+
+        return query_count
+
+    queries_for_one = count_select_queries()
+
+    # Add four more applications to the same job.
+    for number in range(2, 6):
+        candidate_id = create_test_candidate(email=f"candidate{number}@example.com")
+        assert submit_application(job_id, candidate_id).status_code == 201
+
+    queries_for_five = count_select_queries()
+
+    assert queries_for_one == 2
+    assert queries_for_five == 2

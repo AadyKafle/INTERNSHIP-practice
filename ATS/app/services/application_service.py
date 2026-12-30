@@ -1,20 +1,23 @@
-from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from ATS.app.models import (
-    ApplicationCreate,
-    ApplicationResponse,
-    ApplicationStage,
-)
-from ATS.app.storage import applications, candidates, jobs
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ATS.app.db_models import Application, Candidate, Job
+from ATS.app.models import ApplicationCreate, ApplicationStage
 
 
-def create_application(data: ApplicationCreate) -> ApplicationResponse:
-    job = jobs.get(data.job_id)
-    candidate = candidates.get(data.candidate_id)
+def create_application(
+    db: Session,
+    data: ApplicationCreate,
+) -> Application:
+    job = db.get(Job, data.job_id)
 
     if job is None:
         raise LookupError("Job not found")
+
+    candidate = db.get(Candidate, data.candidate_id)
 
     if candidate is None:
         raise LookupError("Candidate not found")
@@ -22,46 +25,65 @@ def create_application(data: ApplicationCreate) -> ApplicationResponse:
     if job.status != "open":
         raise ValueError("Cannot apply to a closed job")
 
-    for application in applications.values():
-        if (
-            application.job_id == data.job_id
-            and application.candidate_id == data.candidate_id
-        ):
-            raise ValueError("Candidate has already applied to this job")
-
-    application = ApplicationResponse(
-        id=uuid4(),
-        job_id=data.job_id,
-        candidate_id=data.candidate_id,
-        stage=ApplicationStage.APPLIED,
-        date_applied=datetime.now(timezone.utc),
+    existing = db.scalar(
+        select(Application.id).where(
+            Application.job_id == data.job_id,
+            Application.candidate_id == data.candidate_id,
+        )
     )
 
-    applications[application.id] = application
+    if existing is not None:
+        raise ValueError("Candidate has already applied to this job")
+
+    application = Application(
+        job_id=data.job_id,
+        candidate_id=data.candidate_id,
+        stage=ApplicationStage.APPLIED.value,
+    )
+
+    db.add(application)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ValueError("Candidate has already applied to this job") from exc
+
+    db.refresh(application)
     return application
 
 
 def get_applications_for_job(
+    db: Session,
     job_id: UUID,
-) -> list[ApplicationResponse] | None:
-    if job_id not in jobs:
+) -> list[Application] | None:
+    job = db.get(Job, job_id)
+
+    if job is None:
         return None
 
-    return [
-        application
-        for application in applications.values()
-        if application.job_id == job_id
-    ]
+    statement = select(Application).where(Application.job_id == job_id)
+
+    return list(db.scalars(statement).all())
 
 
 def update_application_stage(
+    db: Session,
     application_id: UUID,
     new_stage: ApplicationStage,
-) -> ApplicationResponse | None:
-    application = applications.get(application_id)
+) -> Application | None:
+    application = db.get(Application, application_id)
 
     if application is None:
         return None
+
+    terminal_stages = {
+        ApplicationStage.HIRED.value,
+        ApplicationStage.REJECTED.value,
+    }
+
+    if application.stage in terminal_stages:
+        raise ValueError("Application is already in a terminal stage")
 
     stages = [
         ApplicationStage.APPLIED,
@@ -71,10 +93,8 @@ def update_application_stage(
         ApplicationStage.HIRED,
     ]
 
-    if application.stage in (ApplicationStage.HIRED, ApplicationStage.REJECTED):
-        raise ValueError("Application is already in a terminal stage")
-
-    current_index = stages.index(application.stage)
+    current_stage = ApplicationStage(application.stage)
+    current_index = stages.index(current_stage)
 
     if new_stage == ApplicationStage.REJECTED:
         pass
@@ -83,13 +103,16 @@ def update_application_stage(
     else:
         raise ValueError("Invalid stage transition")
 
-    updated = application.model_copy(update={"stage": new_stage})
-    applications[application_id] = updated
+    application.stage = new_stage.value
 
-    return updated
+    db.commit()
+    db.refresh(application)
+
+    return application
 
 
 def get_application_by_id(
+    db: Session,
     application_id: UUID,
-) -> ApplicationResponse | None:
-    return applications.get(application_id)
+) -> Application | None:
+    return db.get(Application, application_id)
